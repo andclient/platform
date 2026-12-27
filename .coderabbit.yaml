@@ -1,0 +1,16 @@
+language: en-US
+reviews:
+  profile: assertive
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+      - dev
+  path_instructions:
+    - path: "src/**/*.ts"
+      instructions: "Check Worker security, RBAC separation between public crash summaries and admin-only full payloads, timing-safe auth, and bounded JSON payloads."
+    - path: "public/**/*"
+      instructions: "Check XSS escaping, accessibility, and responsive layout."
+chat:
+  auto_reply: true
