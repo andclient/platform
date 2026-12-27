@@ -3,44 +3,44 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <script>try{document.querySelector('meta[name="color-scheme"]').content=localStorage.getItem("color-scheme")??"light dark"}catch{}</script>
   <title>Marketplace — andclient</title>
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body>
-  <nav class="nav" id="site-nav"></nav>
+  <header class="nav" id="site-nav"></header>
   <main class="container">
     <div class="row-between" style="flex-wrap:wrap;gap:14px;margin-bottom:18px">
       <div>
         <h1>Marketplace</h1>
-        <p class="muted" style="margin:4px 0 0">Discover drivers, extensions, themes, keymaps, and MCP toolpacks synced directly with the desktop client.</p>
+        <p class="muted" style="margin:4px 0 0">Auto-synced v2 manifests for extensions, dependent drivers, and live themes. Install directly inside the desktop app.</p>
       </div>
       <a class="btn btn-primary" href="https://github.com/andclient/marketplace" target="_blank" rel="noreferrer">Publish via Pull Request</a>
     </div>
 
     <div class="toolbar">
-      <input class="input" id="search" placeholder="Search drivers, extensions, themes..." style="min-width:260px;flex:1" />
-      <select id="sort">
-        <option value="popular">Sort: Popular</option>
+      <input class="input" id="search" placeholder="Search extensions, drivers, themes..." style="min-width:260px;flex:1" />
+      <select id="sort" aria-label="Sort packages">
+        <option value="popular">Sort: Featured</option>
         <option value="recent">Sort: Recently Updated</option>
         <option value="name">Sort: Name</option>
       </select>
     </div>
 
-    <div class="tabs" id="kind-tabs">
-      <button class="tab active" data-kind="all">All</button>
-      <button class="tab" data-kind="driver">Drivers</button>
-      <button class="tab" data-kind="extension">Extensions</button>
-      <button class="tab" data-kind="theme">Themes</button>
-      <button class="tab" data-kind="keymap">Keymaps</button>
-      <button class="tab" data-kind="mcp-pack">MCP Packs</button>
+    <div class="tabs" id="kind-tabs" role="tablist" aria-label="Package categories">
+      <button type="button" role="tab" class="tab active" aria-selected="true" data-kind="all">All</button>
+      <button type="button" role="tab" class="tab" aria-selected="false" data-kind="extension">Extensions</button>
+      <button type="button" role="tab" class="tab" aria-selected="false" data-kind="driver">Drivers</button>
+      <button type="button" role="tab" class="tab" aria-selected="false" data-kind="theme">Themes</button>
     </div>
 
     <div id="pkg-grid" class="grid grid-3"><div class="muted">Loading marketplace catalog...</div></div>
   </main>
 
-  <div class="modal-backdrop" id="pkg-modal" hidden>
-    <div class="modal" id="pkg-modal-body"></div>
-  </div>
+  <dialog class="pkg-dialog" id="pkg-dialog" closedby="any" aria-labelledby="pkg-dialog-title">
+    <div id="pkg-dialog-body"></div>
+  </dialog>
 
   <footer id="site-footer"></footer>
   <script src="/assets/app.js"></script>
@@ -51,11 +51,21 @@
     const grid = document.getElementById("pkg-grid");
     const search = document.getElementById("search");
     const sort = document.getElementById("sort");
-    const modal = document.getElementById("pkg-modal");
-    const modalBody = document.getElementById("pkg-modal-body");
+    const dialog = document.getElementById("pkg-dialog");
+    const dialogBody = document.getElementById("pkg-dialog-body");
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      dialog.addEventListener("click", (event) => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inside = rect.top <= event.clientY && event.clientY <= rect.top + rect.height &&
+                       rect.left <= event.clientX && event.clientX <= rect.left + rect.width;
+        if (!inside) dialog.close();
+      });
+    }
 
     async function load() {
-      const qs = new URLSearchParams({ kind, q: search.value.trim(), sort: sort.value });
+      const qs = new URLSearchParams({ kind, q: search.value.trim(), sort: sort.value, limit: "120" });
       const res = await fetch("/api/v1/marketplace?" + qs.toString());
       const data = await res.json();
       const items = data.items || [];
@@ -63,84 +73,84 @@
         grid.innerHTML = `<div class="card muted">No packages matched your filter.</div>`;
         return;
       }
-      grid.innerHTML = items.map(p => `
-        <div class="card card-hover" data-id="${acEscape(p.id)}">
+      grid.innerHTML = items.map(p => {
+        const req = p.requires_extension || p.manifest?.requires_extension || "";
+        const slot = p.provides_driver_slot || p.manifest?.provides_driver_slot || "";
+        const def = p.installed_by_default || p.manifest?.installed_by_default;
+        return `
+        <article class="card card-hover" data-id="${acEscape(p.id)}" tabindex="0" role="button">
           <div class="row-between">
-            <span class="badge badge-accent">${acEscape(p.kind)}</span>
-            ${p.verified ? `<span class="badge badge-ok">verified</span>` : ""}
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <span class="badge badge-accent">${acEscape(p.kind)}</span>
+              ${def ? `<span class="badge badge-ok">default</span>` : ""}
+              ${p.verified ? `<span class="badge badge-ok">verified</span>` : ""}
+            </div>
+            <span class="dim mono">v${acEscape(p.latest_version)}</span>
           </div>
           <h3 style="margin-top:10px">${acEscape(p.name)}</h3>
           <p class="muted" style="font-size:13px;margin:4px 0 8px">${acEscape(p.description)}</p>
-          <div class="row-between dim mono">
-            <span>v${acEscape(p.latest_version)} · ${acEscape(p.author)}</span>
+          <div class="chips">
+            ${req ? `<span class="badge badge-warn">requires: ${acEscape(req)}</span>` : ""}
+            ${slot ? `<span class="badge">slot: ${acEscape(slot)}</span>` : ""}
+            ${(p.categories || []).slice(0, 3).map(c => `<span class="badge">${acEscape(c)}</span>`).join("")}
+          </div>
+          <div class="row-between dim mono" style="margin-top:10px">
+            <span>${acEscape(p.id)}</span>
             <span>${p.downloads} installs</span>
           </div>
-          <div class="chips">
-            ${(p.categories || []).slice(0, 4).map(c => `<span class="badge">${acEscape(c)}</span>`).join("")}
-          </div>
-        </div>
-      `).join("");
+        </article>`;
+      }).join("");
       grid.querySelectorAll("[data-id]").forEach(card => {
-        card.addEventListener("click", () => openDetail(card.getAttribute("data-id")));
+        const open = () => openDetail(card.getAttribute("data-id"));
+        card.addEventListener("click", open);
+        card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
       });
     }
 
     async function openDetail(id) {
       const res = await fetch("/api/v1/marketplace/" + encodeURIComponent(id));
       const p = await res.json();
-      const installCmd = `andclient ext install ${p.id}`;
-      modalBody.innerHTML = `
-        <div class="row-between">
+      const m = p.manifest || p.releases?.[0]?.manifest || {};
+      const req = m.requires_extension || p.requires_extension || "";
+      const themes = Array.isArray(m.themes) ? m.themes : [];
+      const activities = Array.isArray(m.activity_items) ? m.activity_items : [];
+      const settings = Array.isArray(m.settings_schema) ? m.settings_schema : [];
+      const connFields = Array.isArray(m.connection_fields) ? m.connection_fields : [];
+
+      dialogBody.innerHTML = `
+        <div class="row-between" style="align-items:flex-start">
           <div>
-            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
               <span class="badge badge-accent">${acEscape(p.kind)}</span>
+              ${m.installed_by_default ? `<span class="badge badge-ok">default</span>` : ""}
               ${p.verified ? `<span class="badge badge-ok">verified</span>` : ""}
               <span class="dim mono">v${acEscape(p.latest_version)}</span>
             </div>
-            <h2 style="margin:0">${acEscape(p.name)}</h2>
+            <h2 id="pkg-dialog-title" style="margin:0">${acEscape(p.name)}</h2>
           </div>
           <button class="btn btn-sm" id="modal-close" type="button">Close</button>
         </div>
         <p class="muted">${acEscape(p.description)}</p>
-        <div class="dim mono">ID: ${acEscape(p.id)} · License: ${acEscape(p.license)} · Installs: ${p.downloads}</div>
-        <div style="margin-top:14px">
-          <div class="dim" style="margin-bottom:4px">Install via CLI or desktop app Marketplace panel:</div>
-          <pre>${acEscape(installCmd)}</pre>
-        </div>
+        ${req ? `<div class="alert alert-warn">Requires parent extension: <code>${acEscape(req)}</code> — direct installation without it is blocked inside the app.</div>` : ""}
+        ${m.provides_driver_slot ? `<div class="alert alert-ok">Provides driver slot: <code>${acEscape(m.provides_driver_slot)}</code></div>` : ""}
         <div class="btn-row" style="margin:10px 0 16px">
-          <button class="btn btn-primary btn-sm" id="copy-install" type="button">Copy Install Command</button>
-          ${p.repo_url ? `<a class="btn btn-sm" href="${acEscape(p.repo_url)}" target="_blank" rel="noreferrer">Repository</a>` : ""}
+          ${p.repo_url ? `<a class="btn btn-primary btn-sm" href="${acEscape(p.repo_url)}" target="_blank" rel="noreferrer">View Repository</a>` : ""}
         </div>
-        <h3>Capabilities</h3>
-        <div class="chips" style="margin-bottom:14px">
-          ${(p.capabilities || []).length ? p.capabilities.map(c => `<span class="badge">${acEscape(c)}</span>`).join("") : `<span class="dim">None declared</span>`}
-        </div>
-        <h3>Release History</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Version</th><th>Min App</th><th>Published</th><th>Commit</th></tr></thead>
-            <tbody>
-              ${(p.releases || []).map(r => `
-                <tr>
-                  <td class="mono">${acEscape(r.version)}</td>
-                  <td class="mono">${acEscape(r.min_app_version)}</td>
-                  <td>${acEscape(String(r.published_at || "").slice(0, 10))}</td>
-                  <td class="mono">${acEscape(String(r.commit_sha || "—").slice(0, 8))}</td>
-                </tr>`).join("")}
-            </tbody>
-          </table>
-        </div>
+        ${themes.length ? `<h3>Included Themes (${themes.length})</h3><div class="swatch-grid">${themes.map(t => `<div class="swatch-card" style="background:${acEscape(t.background)};color:${acEscape(t.foreground)}"><span>${acEscape(t.name)}</span><span class="swatch-dot" style="background:${acEscape(t.primary)}"></span></div>`).join("")}</div>` : ""}
+        ${activities.length ? `<h3 style="margin-top:16px">Activity Bar Icons (${activities.length})</h3><div class="chips">${activities.map(a => `<span class="badge">${acEscape(a.icon)} · ${acEscape(a.label)}</span>`).join("")}</div>` : ""}
+        ${settings.length ? `<h3 style="margin-top:16px">Contributed Settings (${settings.length})</h3><ul class="muted">${settings.map(s => `<li><code>${acEscape(s.key)}</code> — ${acEscape(s.title)}</li>`).join("")}</ul>` : ""}
+        ${connFields.length ? `<h3 style="margin-top:16px">Connection Form Fields</h3><div class="chips">${connFields.map(f => `<span class="badge">${acEscape(f.label)} (${acEscape(f.type)})</span>`).join("")}</div>` : ""}
+        ${m.welcome_markdown ? `<h3 style="margin-top:16px">Welcome Guide</h3><pre>${acEscape(m.welcome_markdown)}</pre>` : ""}
       `;
-      modal.hidden = false;
-      document.getElementById("modal-close").onclick = () => (modal.hidden = true);
-      document.getElementById("copy-install").onclick = () => navigator.clipboard?.writeText(installCmd);
+      dialog.showModal();
+      document.getElementById("modal-close").onclick = () => dialog.close();
     }
 
-    modal.addEventListener("click", (e) => { if (e.target === modal) modal.hidden = true; });
     document.querySelectorAll("#kind-tabs .tab").forEach(btn => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#kind-tabs .tab").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll("#kind-tabs .tab").forEach(b => { b.classList.remove("active"); b.setAttribute("aria-selected", "false"); });
         btn.classList.add("active");
+        btn.setAttribute("aria-selected", "true");
         kind = btn.getAttribute("data-kind");
         load();
       });

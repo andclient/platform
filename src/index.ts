@@ -121,7 +121,8 @@ function cleanStr(value: unknown, maxLen: number): string {
   return value.trim().slice(0, maxLen);
 }
 
-function sanitizePackageRow(row: Record<string, unknown>) {
+function sanitizePackageRow(row: Record<string, unknown>, manifestRaw?: string | null) {
+  const manifest = safeJsonParse<Record<string, unknown>>(manifestRaw, {});
   return {
     id: row.id,
     kind: row.kind,
@@ -135,12 +136,184 @@ function sanitizePackageRow(row: Record<string, unknown>) {
     categories: safeJsonParse<string[]>(row.categories_json as string, []),
     capabilities: safeJsonParse<string[]>(row.capabilities_json as string, []),
     icon_svg: row.icon_svg,
+    requires_extension: typeof manifest.requires_extension === "string" ? manifest.requires_extension : null,
+    provides_driver_slot: typeof manifest.provides_driver_slot === "string" ? manifest.provides_driver_slot : null,
+    installed_by_default: Boolean(manifest.installed_by_default),
+    icon: typeof manifest.icon === "string" ? manifest.icon : "",
+    manifest: Object.keys(manifest).length ? manifest : null,
     downloads: Number(row.downloads || 0),
     verified: Boolean(row.verified),
     featured: Boolean(row.featured),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
+}
+
+async function syncFromGithub(env: Env): Promise<{ releases_synced: number; packages_synced: number; errors: string[] }> {
+  const org = env.GITHUB_ORG || "andclient";
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "andclient-platform-sync/0.2.0",
+  };
+  const errors: string[] = [];
+  let releasesSynced = 0;
+  let packagesSynced = 0;
+  const now = new Date().toISOString();
+
+  // 1. Sync GitHub Releases for the desktop app
+  try {
+    const relRes = await fetch(`https://api.github.com/repos/${org}/andclient/releases?per_page=10`, { headers });
+    if (relRes.ok) {
+      const releases = (await relRes.json()) as Array<{
+        tag_name: string;
+        prerelease: boolean;
+        draft: boolean;
+        body?: string;
+        published_at?: string;
+        target_commitish?: string;
+        assets: Array<{ name: string; browser_download_url: string; digest?: string }>;
+      }>;
+      for (const rel of releases) {
+        if (rel.draft) continue;
+        const version = rel.tag_name.replace(/^v/, "");
+        const channel = rel.prerelease ? "dev" : "stable";
+        const assets: Record<string, string> = {};
+        const checksums: Record<string, string> = {};
+        for (const a of rel.assets || []) {
+          const shortKey = a.name
+            .replace(`andclient-${version}-`, "")
+            .replace(`andclient-cli-${version}-`, "cli-");
+          assets[shortKey] = a.browser_download_url;
+          if (a.digest && a.digest.startsWith("sha256:") && !a.name.endsWith("SHA256SUMS.txt")) {
+            checksums[a.name] = a.digest.replace(/^sha256:/, "");
+          }
+        }
+        await env.DB.prepare(
+          `INSERT INTO app_releases (id, channel, version, notes, assets_json, checksums_json, commit_sha, published_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(channel, version) DO UPDATE SET
+             notes = excluded.notes,
+             assets_json = excluded.assets_json,
+             checksums_json = excluded.checksums_json,
+             published_at = excluded.published_at`,
+        )
+          .bind(
+            idWithPrefix("rel"),
+            channel,
+            version,
+            cleanStr(rel.body || `Release ${rel.tag_name}`, 8000),
+            JSON.stringify(assets),
+            JSON.stringify(checksums),
+            cleanStr(rel.target_commitish || "", 64) || null,
+            rel.published_at || now,
+          )
+          .run();
+        releasesSynced++;
+      }
+    } else {
+      errors.push(`GitHub releases HTTP ${relRes.status}`);
+    }
+  } catch (e) {
+    errors.push(`releases sync failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // 2. Sync v2 manifests from marketplace repository
+  try {
+    const treeRes = await fetch(`https://api.github.com/repos/${org}/marketplace/git/trees/main?recursive=1`, { headers });
+    if (treeRes.ok) {
+      const treeData = (await treeRes.json()) as { tree?: Array<{ path: string; type: string }> };
+      const manifestPaths = (treeData.tree || [])
+        .filter((item) => item.type === "blob" && /^registry\/.+\/manifest\.json$/.test(item.path))
+        .map((item) => item.path)
+        .slice(0, 120);
+      for (const mp of manifestPaths) {
+        const rawRes = await fetch(`https://raw.githubusercontent.com/${org}/marketplace/main/${mp}`, {
+          headers: { "User-Agent": "andclient-platform-sync/0.2.0" },
+        });
+        if (!rawRes.ok) {
+          errors.push(`${mp}: HTTP ${rawRes.status}`);
+          continue;
+        }
+        const m = (await rawRes.json()) as Record<string, unknown>;
+        const id = cleanStr(m.id, 96).toLowerCase();
+        const kind = cleanStr(m.kind, 32) || "extension";
+        const name = cleanStr(m.name, 120);
+        const description = cleanStr(m.description, 600);
+        const version = cleanStr(m.version, 48) || "0.2.0";
+        if (!id || !name || !ALLOWED_KINDS.has(kind)) continue;
+        const repoUrl = cleanStr(m.repo_url, 300);
+        const verified = repoUrl.startsWith(`https://github.com/${org}/`) ? 1 : 0;
+        const featured = m.installed_by_default === true ? 1 : 0;
+        await env.DB.prepare(
+          `INSERT INTO packages (
+            id, kind, name, description, author, repo_url, homepage, license, latest_version,
+            categories_json, capabilities_json, icon_svg, verified, featured, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            kind = excluded.kind,
+            name = excluded.name,
+            description = excluded.description,
+            author = excluded.author,
+            repo_url = excluded.repo_url,
+            homepage = excluded.homepage,
+            license = excluded.license,
+            latest_version = excluded.latest_version,
+            categories_json = excluded.categories_json,
+            capabilities_json = excluded.capabilities_json,
+            verified = MAX(packages.verified, excluded.verified),
+            featured = excluded.featured,
+            updated_at = excluded.updated_at`,
+        )
+          .bind(
+            id,
+            kind,
+            name,
+            description,
+            cleanStr(m.author, 120) || "Unstring",
+            repoUrl,
+            cleanStr(m.homepage, 300) || repoUrl,
+            cleanStr(m.license, 64) || "MIT OR Apache-2.0",
+            version,
+            JSON.stringify(Array.isArray(m.categories) ? m.categories : []),
+            JSON.stringify(Array.isArray(m.capabilities) ? m.capabilities : []),
+            "",
+            verified,
+            featured,
+            now,
+            now,
+          )
+          .run();
+        await env.DB.prepare(
+          `INSERT INTO package_releases (
+            id, package_id, version, min_app_version, changelog, assets_json, checksums_json,
+            manifest_json, pr_number, commit_sha, published_by, published_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'github-sync', ?)
+          ON CONFLICT(package_id, version) DO UPDATE SET
+            manifest_json = excluded.manifest_json,
+            published_at = excluded.published_at`,
+        )
+          .bind(
+            idWithPrefix("prel"),
+            id,
+            version,
+            cleanStr(m.min_app_version, 48) || "0.2.0",
+            "",
+            "{}",
+            "{}",
+            JSON.stringify(m),
+            now,
+          )
+          .run();
+        packagesSynced++;
+      }
+    } else {
+      errors.push(`Marketplace tree HTTP ${treeRes.status}`);
+    }
+  } catch (e) {
+    errors.push(`marketplace sync failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  return { releases_synced: releasesSynced, packages_synced: packagesSynced, errors };
 }
 
 function sanitizeReleaseRow(row: Record<string, unknown>) {
@@ -468,14 +641,21 @@ async function handleApi(
           : "featured DESC, downloads DESC, name ASC";
 
     const rows = await env.DB.prepare(
-      `SELECT * FROM packages ${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+      `SELECT p.*, (
+         SELECT pr.manifest_json FROM package_releases pr
+         WHERE pr.package_id = p.id
+         ORDER BY pr.published_at DESC LIMIT 1
+       ) AS latest_manifest_json
+       FROM packages p ${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     )
       .bind(...params, limit, offset)
       .all();
 
     return json(
       {
-        items: ((rows.results || []) as Record<string, unknown>[]).map(sanitizePackageRow),
+        items: ((rows.results || []) as Record<string, unknown>[]).map((row) =>
+          sanitizePackageRow(row, row.latest_manifest_json as string | null),
+        ),
         limit,
         offset,
       },
@@ -627,10 +807,12 @@ async function handleApi(
     )
       .bind(id)
       .all();
+    const releaseList = ((releases.results || []) as Record<string, unknown>[]).map(sanitizeReleaseRow);
+    const latestManifestRaw = (releases.results?.[0] as Record<string, unknown> | undefined)?.manifest_json as string | null | undefined;
     return json(
       {
-        ...sanitizePackageRow(pkg),
-        releases: ((releases.results || []) as Record<string, unknown>[]).map(sanitizeReleaseRow),
+        ...sanitizePackageRow(pkg, latestManifestRaw),
+        releases: releaseList,
       },
       200,
       request,
@@ -1081,6 +1263,16 @@ async function handleApi(
     return json({ ok: true, id: revokeMatch[1] }, 200, request, siteOrigin);
   }
 
+  if (path === "/api/v1/admin/sync-github" && method === "POST") {
+    const auth = await resolveAuth(request, env);
+    if (!hasScope(auth, "marketplace:publish") && !hasScope(auth, "releases:publish") && auth.role !== "admin") {
+      return err("Unauthorized: admin or publish token required", 401, request, siteOrigin);
+    }
+    const result = await syncFromGithub(env);
+    ctx.waitUntil(logAudit(env, auth, "github.sync", "platform", "all", clientIp, result));
+    return json({ ok: true, ...result }, 200, request, siteOrigin);
+  }
+
   if (path === "/api/v1/admin/audit" && method === "GET") {
     const auth = await resolveAuth(request, env);
     if (auth.role !== "admin") return err("Admin authentication required", 401, request, siteOrigin);
@@ -1130,6 +1322,14 @@ async function handleApi(
 }
 
 export default {
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      syncFromGithub(env).then((res) => {
+        console.log(JSON.stringify({ event: "scheduled_github_sync", ...res }));
+      }),
+    );
+  },
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const siteOrigin = env.SITE_ORIGIN || "https://aaclient.cc.cd";

@@ -4,10 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Admin Console — andclient</title>
+  <meta name="color-scheme" content="light dark" />
+  <script>try{document.querySelector('meta[name="color-scheme"]').content=localStorage.getItem("color-scheme")??"light dark"}catch{}</script>
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body>
-  <nav class="nav" id="site-nav"></nav>
+  <header class="nav" id="site-nav"></header>
   <main class="container">
     <h1>Admin Console</h1>
     <p class="muted" style="margin:4px 0 20px">Authenticated diagnostics, full crash payloads with client IP, telemetry inspection, marketplace controls, and API tokens.</p>

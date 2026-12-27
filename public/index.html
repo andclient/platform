@@ -3,100 +3,95 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>andclient — Modular Native Data &amp; Infrastructure Workbench</title>
-  <meta name="description" content="One lightweight Rust desktop container under 200 MB RAM with composable docking panels, custom GPU UI engine, drivers, extensions, themes, API client, terminal, proxy, and MCP." />
+  <meta name="color-scheme" content="light dark" />
+  <script>try{document.querySelector('meta[name="color-scheme"]').content=localStorage.getItem("color-scheme")??"light dark"}catch{}</script>
+  <title>andclient — Extensible Native Workbench</title>
+  <meta name="description" content="Lightweight Rust desktop shell under 200 MB RAM. Starts with Database Client, MCP Server, and SQLite driver; install extensions, drivers, and themes on demand." />
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body>
-  <nav class="nav" id="site-nav"></nav>
+  <header class="nav" id="site-nav"></header>
   <main class="container">
     <section class="hero">
-      <span class="pill">Native Rust Core · Custom GPU UI Engine · Under 200 MB RAM</span>
-      <h1>Every database, cluster, queue, API, and terminal in one composable container.</h1>
+      <span class="pill">Native Rust Shell · Dynamic Extensions, Drivers &amp; Themes · Under 200 MB RAM</span>
+      <h1>One clean shell. Every icon, menu, driver, theme, and setting is installable.</h1>
       <p class="lead">
-        andclient is a lean native workbench container built on a custom rendering engine, composable component library,
-        and full extension &amp; driver SDK. Install only what you need from the community marketplace — PostgreSQL, MySQL,
-        SQLite, MongoDB, Redis, Valkey, RabbitMQ, Kubernetes, S3/MinIO, Jenkins, ClickHouse, libSQL, DuckDB, proxy inspector,
-        API client, terminal, code editor, themes, and per-driver MCP tools.
+        andclient starts lean with only the <strong>Database Client</strong> extension, <strong>MCP Server</strong> extension,
+        and <strong>SQLite</strong> driver enabled. Browse the marketplace to install PostgreSQL, MySQL, Redis, Valkey, ClickHouse,
+        MongoDB, DuckDB, libSQL, RabbitMQ, Kubernetes, S3/MinIO, Jenkins, API Client, Terminal, HTTP Proxy, and Themes on demand —
+        each auto-registers its icons, menus, commands, settings, and welcome tab live.
       </p>
       <div class="btn-row">
-        <a class="btn btn-primary" href="/downloads">Download Client</a>
+        <a class="btn btn-primary" href="/downloads" id="hero-dl-btn">Download Latest</a>
         <a class="btn" href="/marketplace">Browse Marketplace</a>
-        <a class="btn" href="/docs">Read SDK Docs</a>
-        <a class="btn" href="https://github.com/andclient/andclient" target="_blank" rel="noreferrer">View Source</a>
+        <a class="btn" href="/docs">Manifest v2 SDK</a>
+        <a class="btn" href="https://github.com/andclient/andclient" target="_blank" rel="noreferrer">GitHub Source</a>
       </div>
     </section>
 
     <section class="grid grid-4" id="stats-grid">
       <div class="card"><div class="stat-value" id="st-pkgs">—</div><div class="stat-label">Marketplace packages</div></div>
-      <div class="card"><div class="stat-value" id="st-drivers">—</div><div class="stat-label">Published drivers</div></div>
-      <div class="card"><div class="stat-value" id="st-dls">—</div><div class="stat-label">Total package installs</div></div>
-      <div class="card"><div class="stat-value" id="st-crashes">—</div><div class="stat-label">Open crash groups</div></div>
+      <div class="card"><div class="stat-value" id="st-drivers">—</div><div class="stat-label">Installable drivers</div></div>
+      <div class="card"><div class="stat-value" id="st-ext">—</div><div class="stat-label">Extensions</div></div>
+      <div class="card"><div class="stat-value" id="st-rel">—</div><div class="stat-label">Latest release</div></div>
     </section>
 
     <section class="section">
-      <h2>Composable Nested Workbench</h2>
+      <h2>Extensible Workbench Architecture</h2>
       <div class="workbench-preview">
         <div class="wb-top">
-          <span>andclient — workspace: production-readonly</span>
-          <span class="dim">Cmd/Ctrl+P Command Palette · Density: Compact · Radius: 6px</span>
+          <span>andclient — Local SQLite Workspace</span>
+          <span class="dim">Command Center (Cmd/Ctrl+P) · Left / Bottom / Right toggles</span>
         </div>
         <div class="wb-act">
-          <span>DB</span><span>API</span><span>PRX</span><span>TRM</span><span>EXT</span><span>MCP</span>
+          <span>EXP</span><span>SRC</span><span>EXT</span><span class="active-ico">DB</span><span>MCP</span><span class="dim">+</span>
         </div>
         <div class="wb-side">
-          <div style="color:var(--text);font-weight:700;margin-bottom:6px">EXPLORER</div>
-          <div>postgres-primary</div>
-          <div style="padding-left:10px">public.orders</div>
-          <div style="padding-left:10px">public.customers</div>
-          <div style="margin-top:8px">mongo-catalog</div>
-          <div style="padding-left:10px">products (JSON)</div>
-          <div style="margin-top:8px">redis-cache</div>
-          <div>k8s-eu-west</div>
-          <div>s3-artifacts</div>
-          <div>proxy-local:8888</div>
+          <div style="color:var(--text);font-weight:700;margin-bottom:6px">DATABASES</div>
+          <div>Local SQLite</div>
+          <div style="padding-left:10px">organizations (4)</div>
+          <div style="padding-left:10px">users (5)</div>
+          <div style="padding-left:10px;color:var(--accent)">orders (8)</div>
+          <div style="margin-top:16px;font-size:10.5px">DRIVERS (1)</div>
+          <div>SQLite Driver</div>
         </div>
         <div class="wb-main">
-          <div class="dim" style="margin-bottom:6px">orders.sql · View: Table | JSON | Document</div>
-          <pre style="margin:0 0 10px">SELECT id, customer, status, total_cents FROM public.orders ORDER BY id DESC LIMIT 20;</pre>
+          <div class="dim" style="margin-bottom:6px">Tab: orders · WHERE status = 'paid' · Table | JSON</div>
+          <pre style="margin:0 0 10px">SELECT order_number, status, total_cents, currency FROM orders WHERE status = 'paid' ORDER BY total_cents DESC;</pre>
           <table>
-            <thead><tr><th>#</th><th>id</th><th>customer</th><th>status</th><th>total_cents</th></tr></thead>
+            <thead><tr><th>order_number</th><th>status</th><th>total_cents</th><th>currency</th></tr></thead>
             <tbody>
-              <tr><td>1</td><td>1042</td><td>acme-corp</td><td><span class="badge badge-ok">paid</span></td><td>249000</td></tr>
-              <tr><td>2</td><td>1041</td><td>northwind</td><td><span class="badge badge-accent">shipped</span></td><td>89500</td></tr>
-              <tr><td>3</td><td>1040</td><td>orbital-labs</td><td><span class="badge badge-warn">pending</span></td><td>15200</td></tr>
+              <tr><td>ORD-1007</td><td><span class="badge badge-ok">paid</span></td><td>310000</td><td>USD</td></tr>
+              <tr><td>ORD-1001</td><td><span class="badge badge-ok">paid</span></td><td>249000</td><td>USD</td></tr>
+              <tr><td>ORD-1004</td><td><span class="badge badge-ok">paid</span></td><td>124000</td><td>USD</td></tr>
             </tbody>
           </table>
         </div>
+        <div class="wb-right">
+          <div style="color:var(--text);font-weight:700;margin-bottom:6px">INSPECTOR</div>
+          <pre style="font-size:10.5px;margin:0">{
+  "order_number": "ORD-1007",
+  "seats": 80,
+  "contract": "annual"
+}</pre>
+        </div>
         <div class="wb-bot">
-          <div>[terminal] $ andclient mcp serve --stdio</div>
-          <div class="dim">[mcp] 42 tools registered (workspace + postgres + redis + k8s + proxy)</div>
+          <div>Output | Problems | MCP Server</div>
+          <div class="dim">[registry] 2 ext · 1 drv active · auto-synced with marketplace</div>
         </div>
         <div class="wb-stat">
-          <span>RSS: 48.2 MB / 200 MB budget</span>
-          <span>AA: Subpixel RGB · Font: System Mono 13px · Dev Mode: ON</span>
+          <span>Local SQLite (SQLite) · Ready</span>
+          <span>RSS 109 MB / 200 MB · v0.2.0</span>
         </div>
       </div>
     </section>
 
     <section class="section">
-      <h2>Memory Budget Comparison</h2>
-      <div class="card">
-        <div class="bar-row"><span>andclient (target)</span><div class="bar-track"><div class="bar-fill bar-fill-ok" style="width:14%"></div></div><span class="mono">~50–120 MB</span></div>
-        <div class="bar-row"><span>Hard budget ceiling</span><div class="bar-track"><div class="bar-fill" style="width:28%"></div></div><span class="mono">200 MB</span></div>
-        <div class="bar-row"><span>Typical JVM/browser client</span><div class="bar-track"><div class="bar-fill" style="width:95%;background:var(--warn)"></div></div><span class="mono">900–1400 MB</span></div>
-      </div>
-    </section>
-
-    <section class="section">
-      <h2>Core Capabilities</h2>
+      <h2>How Extension → Driver Attachment Works</h2>
       <div class="grid grid-3">
-        <div class="card"><h3>Custom GPU UI &amp; Component Engine</h3><p class="muted">Owned layout, scene graph, rounding tokens, density modes (compact, normal, relaxed, spacious), and font antialiasing tuned for both HiDPI and low-resolution displays.</p></div>
-        <div class="card"><h3>Spreadsheet-Grade Grid &amp; JSON</h3><p class="muted">Single cell, rectangular drag range, non-contiguous multi-cell, row/column selection, copy/paste (TSV/CSV/JSON/SQL), inline edits, undo/redo, and instant Table ↔ JSON switching.</p></div>
-        <div class="card"><h3>Draggable Nested Panels</h3><p class="muted">Split any pane horizontally or vertically, drag tabs between docks, maximize panels, save named layouts, and import/export layout JSON.</p></div>
-        <div class="card"><h3>Open Extension &amp; Driver SDK</h3><p class="muted">Native Rust traits and sandboxed JSON-RPC 2.0 subprocess plugins. Enable Developer Mode to load local extensions with hot reload, or submit a PR to auto-publish.</p></div>
-        <div class="card"><h3>Built-in MCP &amp; Per-Driver Tools</h3><p class="muted">Run the built-in MCP server over stdio or HTTP. Every installed driver contributes scoped, read-only-by-default tools with secret redaction.</p></div>
-        <div class="card"><h3>Privacy-First Crash &amp; Telemetry</h3><p class="muted">Opt-in controls for crash reports and telemetry. Public dashboard shows aggregated summaries only; full diagnostic bundles and client IPs remain admin-only.</p></div>
+        <div class="card"><h3>1. Activity Bar &amp; Adjacent Side Bar</h3><p class="muted">Clicking any icon on the left Activity Bar opens its contributed view in the adjacent Primary Side Bar. Clicking an item opens a tab in the main editor area.</p></div>
+        <div class="card"><h3>2. Strict Parent Extension Slots</h3><p class="muted">Every driver declares <code>requires_extension</code>. Installing a driver without its parent extension is denied with a 1-click prompt suggesting the right extension.</p></div>
+        <div class="card"><h3>3. Dynamic Welcome &amp; Settings</h3><p class="muted">Every install opens a Details &amp; Welcome tab immediately and merges its settings schema, menus, commands, and themes into the live workbench.</p></div>
       </div>
     </section>
   </main>
@@ -108,8 +103,13 @@
     fetch("/api/v1/stats").then(r => r.json()).then(d => {
       document.getElementById("st-pkgs").textContent = d.packages_total ?? 0;
       document.getElementById("st-drivers").textContent = d.packages_by_kind?.driver ?? 0;
-      document.getElementById("st-dls").textContent = d.downloads_total ?? 0;
-      document.getElementById("st-crashes").textContent = d.open_crash_groups ?? 0;
+      document.getElementById("st-ext").textContent = d.packages_by_kind?.extension ?? 0;
+    }).catch(() => {});
+    fetch("/release-manifest.json").then(r => r.json()).then(m => {
+      if (m.version && m.version !== "0.0.0") {
+        document.getElementById("st-rel").textContent = "v" + m.version;
+        document.getElementById("hero-dl-btn").textContent = "Download v" + m.version;
+      }
     }).catch(() => {});
   </script>
 </body>

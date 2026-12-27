@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
@@ -9,6 +9,7 @@ export default defineConfig({
     compatibilityDate: "2026-12-27",
     compatibilityFlags: ["nodejs_compat"],
     domains: ["aaclient.cc.cd", "api.aaclient.cc.cd"],
+    triggers: [triggers.scheduled({ schedule: "*/30 * * * *" })],
     observability: {
       enabled: true,
       logs: {

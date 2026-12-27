@@ -1,6 +1,18 @@
 (() => {
-  const saved = localStorage.getItem("ac_theme");
-  if (saved) document.documentElement.setAttribute("data-theme", saved);
+  const getMeta = () => document.querySelector('meta[name="color-scheme"]');
+  const sysDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
+
+  const currentRenderedScheme = () => {
+    const content = getMeta()?.content || "light dark";
+    if (content === "dark" || content === "light") return content;
+    return sysDark() ? "dark" : "light";
+  };
+
+  window.addEventListener("storage", (e) => {
+    if (e.key === "color-scheme" && getMeta()) {
+      getMeta().content = e.newValue ?? "light dark";
+    }
+  });
 
   window.acEscape = (v) =>
     String(v ?? "")
@@ -27,23 +39,32 @@
           <span class="brand-mark">ac</span>
           <span>andclient</span>
         </a>
-        <div class="nav-links">
+        <nav class="nav-links" aria-label="Primary">
           ${links
             .map(
               ([href, label, key]) =>
-                `<a href="${href}" class="${active === key ? "active" : ""}">${label}</a>`,
+                `<a href="${href}"${active === key ? ' aria-current="page"' : ""}>${label}</a>`,
             )
             .join("")}
           <a href="https://github.com/andclient" target="_blank" rel="noreferrer">GitHub</a>
-          <button class="btn btn-sm" id="theme-toggle" type="button" title="Toggle theme">Theme</button>
-        </div>
+          <button class="btn btn-sm" id="theme-toggle" type="button" title="Toggle color scheme">Theme</button>
+        </nav>
       </div>`;
     const btn = document.getElementById("theme-toggle");
     if (btn) {
       btn.addEventListener("click", () => {
-        const cur = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-        document.documentElement.setAttribute("data-theme", cur);
-        localStorage.setItem("ac_theme", cur);
+        const target = currentRenderedScheme() === "dark" ? "light" : "dark";
+        const system = sysDark() ? "dark" : "light";
+        try {
+          if (target === system) {
+            localStorage.removeItem("color-scheme");
+          } else {
+            localStorage.setItem("color-scheme", target);
+          }
+        } catch {}
+        if (getMeta()) {
+          getMeta().content = target === system ? "light dark" : target;
+        }
       });
     }
   };
@@ -53,10 +74,11 @@
     if (!el) return;
     el.innerHTML = `
       <div class="footer-inner">
-        <span>andclient — modular native workbench under 200 MB RAM.</span>
+        <span>andclient — extensible native workbench under 200 MB RAM.</span>
         <span>
           <a href="/api/v1/openapi.json">OpenAPI</a> ·
           <a href="/api/v1/marketplace/registry.json">Registry JSON</a> ·
+          <a href="/release-manifest.json">Release Manifest</a> ·
           <a href="https://github.com/andclient/marketplace">Submit Extension PR</a>
         </span>
       </div>`;
