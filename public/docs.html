@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Documentation — andclient</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <nav class="nav" id="site-nav"></nav>
+  <main class="container">
+    <h1>Documentation</h1>
+    <p class="muted" style="margin:4px 0 24px">Architecture, Extension &amp; Driver SDK, Theme &amp; Layout customization, MCP tooling, Privacy, and Marketplace publishing.</p>
+
+    <div class="grid grid-2">
+      <section class="card">
+        <h2>1. Container &amp; Engine Architecture</h2>
+        <p class="muted">andclient separates the lightweight container shell from pluggable engines and external packages:</p>
+        <ul class="muted">
+          <li><code>ac-core</code> — domain types, provider traits, SQL guardrails, secret store</li>
+          <li><code>ac-ui</code> &amp; <code>ac-kit</code> — custom GPU-accelerated UI engine and composable components</li>
+          <li><code>ac-text</code> — font discovery, shaping, LCD subpixel &amp; low-DPI antialiasing</li>
+          <li><code>ac-workspace</code> — arbitrarily nested draggable split/tab dock manager</li>
+          <li><code>ac-grid</code> &amp; <code>ac-json</code> — virtualized spreadsheet-style grid &amp; JSON tree editor</li>
+          <li><code>ac-sdk</code> &amp; <code>ac-ext</code> — native trait SDK + sandboxed JSON-RPC 2.0 plugin host</li>
+          <li><code>ac-mcp</code> — built-in MCP server with dynamic per-driver tool registration</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>2. Publishing to the Marketplace via PR</h2>
+        <p class="muted">Every driver, extension, theme, keymap, or MCP pack is published by opening a pull request to <code>andclient/marketplace</code>:</p>
+        <pre>registry/
+  drivers/&lt;id&gt;/manifest.json
+  extensions/&lt;id&gt;/manifest.json
+  themes/&lt;id&gt;/manifest.json</pre>
+        <p class="muted">CI validates manifest schema and naming hygiene on every PR. On merge to <code>main</code>, the publish workflow automatically pushes the release to <code>https://aaclient.cc.cd/api/v1/marketplace/publish</code>, making it instantly visible inside the desktop app.</p>
+      </section>
+
+      <section class="card">
+        <h2>3. Creating a Local Extension or Driver</h2>
+        <pre>andclient ext init my-driver --kind driver
+# Enable Developer Mode inside Settings -&gt; Developer
+andclient ext validate ./my-driver
+# Local changes hot-reload automatically</pre>
+        <p class="muted">Out-of-process drivers communicate over JSON-RPC 2.0 stdin/stdout with methods such as <code>initialize</code>, <code>capabilities</code>, <code>connect</code>, <code>execute_query</code>, <code>list_schemas</code>, <code>list_tables</code>, <code>mcp_tools</code>, and <code>mcp_call</code>.</p>
+      </section>
+
+      <section class="card">
+        <h2>4. Crash Reporting &amp; Telemetry Controls</h2>
+        <p class="muted">Both crash reporting and usage telemetry are 100% controllable in Settings → Privacy (and during the welcome screen):</p>
+        <ul class="muted">
+          <li>Toggle crash reporting on/off or require confirmation before uploading</li>
+          <li>Toggle telemetry on/off with granular category flags</li>
+          <li>Public <code>/crashes</code> shows grouped anonymized summaries only</li>
+          <li>IP addresses, geo, user-agent, and full stacktraces are restricted to the authenticated admin console</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>5. Platform REST API</h2>
+        <p class="muted">Full machine-readable contract available at <a href="/api/v1/openapi.json">/api/v1/openapi.json</a> and registry snapshot at <a href="/api/v1/marketplace/registry.json">/api/v1/marketplace/registry.json</a>.</p>
+        <pre>GET  /api/v1/marketplace?kind=driver&amp;q=postgres
+GET  /api/v1/marketplace/:id
+POST /api/v1/marketplace/publish   (Bearer token or admin)
+GET  /api/v1/releases/latest?channel=stable
+POST /api/v1/crashes               (public opt-in intake)
+GET  /api/v1/crashes/summary       (public redacted)
+GET  /api/v1/crashes               (admin only)</pre>
+      </section>
+
+      <section class="card">
+        <h2>6. Customization Tokens</h2>
+        <p class="muted">Every visual token can be tuned live via Settings UI or JSON:</p>
+        <pre>{
+  "ui": {
+    "density": "compact",      // compact | normal | relaxed | spacious
+    "radius_px": 6,            // 0..20 or "full"
+    "theme": "obsidian-dark"
+  },
+  "font": {
+    "ui_family": "system-ui",
+    "mono_family": "monospace",
+    "antialiasing": "subpixel-rgb",
+    "hinting": "slight"
+  }
+}</pre>
+      </section>
+    </div>
+  </main>
+  <footer id="site-footer"></footer>
+  <script src="/assets/app.js"></script>
+  <script>acRenderNav("docs"); acRenderFooter();</script>
+</body>
+</html>

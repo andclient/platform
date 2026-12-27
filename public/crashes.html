@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crash Summary — andclient</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <nav class="nav" id="site-nav"></nav>
+  <main class="container">
+    <div class="row-between" style="flex-wrap:wrap;gap:12px">
+      <div>
+        <h1>Crash Summary</h1>
+        <p class="muted" style="margin:4px 0 0">Aggregated, redacted crash group overview. No IP addresses, user-agents, or full stacktraces are exposed publicly.</p>
+      </div>
+      <a class="btn btn-sm" href="/admin">Admin Full Inspector</a>
+    </div>
+
+    <div class="alert" style="margin-top:16px">
+      Privacy note: Only authenticated administrators can view full diagnostic payloads, machine specs, client IP addresses, and publish reports to GitHub Issues.
+    </div>
+
+    <section class="grid grid-4" style="margin-bottom:20px">
+      <div class="card"><div class="stat-value" id="cr-reports">—</div><div class="stat-label">Total reports</div></div>
+      <div class="card"><div class="stat-value" id="cr-groups">—</div><div class="stat-label">Unique groups</div></div>
+    </section>
+
+    <div class="card" style="margin-bottom:20px">
+      <h3>Breakdown by OS</h3>
+      <div id="os-bars" class="muted">Loading...</div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Fingerprint</th><th>Summary</th><th>Kind</th><th>Status</th><th>Count</th><th>Version</th><th>Platforms</th><th>Last Seen</th><th>Issue</th></tr></thead>
+        <tbody id="cr-rows"><tr><td colspan="9" class="muted">Loading summary...</td></tr></tbody>
+      </table>
+    </div>
+  </main>
+  <footer id="site-footer"></footer>
+  <script src="/assets/app.js"></script>
+  <script>
+    acRenderNav("crashes");
+    acRenderFooter();
+    fetch("/api/v1/crashes/summary").then(r => r.json()).then(d => {
+      document.getElementById("cr-reports").textContent = d.totals?.reports ?? 0;
+      document.getElementById("cr-groups").textContent = d.totals?.groups ?? 0;
+      const osRows = d.by_os || [];
+      const maxOs = Math.max(1, ...osRows.map(x => Number(x.count || 0)));
+      document.getElementById("os-bars").innerHTML = osRows.length
+        ? osRows.map(x => `
+          <div class="bar-row">
+            <span class="mono">${acEscape(x.os)}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round(Number(x.count)/maxOs*100)}%"></div></div>
+            <span class="mono">${x.count}</span>
+          </div>`).join("")
+        : `<span class="dim">No crash reports recorded yet.</span>`;
+
+      const groups = d.groups || [];
+      document.getElementById("cr-rows").innerHTML = groups.length
+        ? groups.map(g => `
+          <tr>
+            <td class="mono">${acEscape(g.fingerprint)}</td>
+            <td>${acEscape(g.summary)}</td>
+            <td><span class="badge">${acEscape(g.kind)}</span></td>
+            <td><span class="badge ${g.status === "resolved" ? "badge-ok" : "badge-warn"}">${acEscape(g.status)}</span></td>
+            <td class="mono">${g.occurrences}</td>
+            <td class="mono">${acEscape(g.latest_version)}</td>
+            <td>${acEscape((g.platforms || []).join(", "))}</td>
+            <td class="mono dim">${acEscape(String(g.last_seen || "").slice(0, 10))}</td>
+            <td>${g.github_issue_url ? `<a href="${acEscape(g.github_issue_url)}" target="_blank" rel="noreferrer">View</a>` : "—"}</td>
+          </tr>`).join("")
+        : `<tr><td colspan="9" class="muted">No crash groups reported yet.</td></tr>`;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin Console — andclient</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <nav class="nav" id="site-nav"></nav>
+  <main class="container">
+    <h1>Admin Console</h1>
+    <p class="muted" style="margin:4px 0 20px">Authenticated diagnostics, full crash payloads with client IP, telemetry inspection, marketplace controls, and API tokens.</p>
+
+    <div id="login-view" class="card" style="max-width:440px">
+      <h3>Sign in</h3>
+      <form id="login-form" style="display:grid;gap:12px;margin-top:12px">
+        <label>
+          <div class="dim" style="margin-bottom:4px">Email</div>
+          <input class="input" type="email" id="email" required style="width:100%" placeholder="admin email" />
+        </label>
+        <label>
+          <div class="dim" style="margin-bottom:4px">Password</div>
+          <input class="input" type="password" id="password" required style="width:100%" />
+        </label>
+        <div id="login-err" class="alert alert-danger" hidden></div>
+        <button class="btn btn-primary" type="submit">Sign In</button>
+      </form>
+    </div>
+
+    <div id="admin-view" hidden>
+      <div class="row-between" style="margin-bottom:16px">
+        <span class="badge badge-ok" id="admin-actor">Signed in</span>
+        <button class="btn btn-sm" id="logout-btn" type="button">Sign Out</button>
+      </div>
+
+      <div class="tabs" id="admin-tabs">
+        <button class="tab active" data-tab="crashes">Crashes (Full + IP)</button>
+        <button class="tab" data-tab="telemetry">Telemetry</button>
+        <button class="tab" data-tab="packages">Marketplace</button>
+        <button class="tab" data-tab="tokens">API Tokens</button>
+        <button class="tab" data-tab="audit">Audit Log</button>
+      </div>
+
+      <div id="panel-crashes"></div>
+      <div id="panel-telemetry" hidden></div>
+      <div id="panel-packages" hidden></div>
+      <div id="panel-tokens" hidden></div>
+      <div id="panel-audit" hidden></div>
+    </div>
+  </main>
+
+  <div class="modal-backdrop" id="detail-modal" hidden>
+    <div class="modal" id="detail-modal-body"></div>
+  </div>
+
+  <footer id="site-footer"></footer>
+  <script src="/assets/app.js"></script>
+  <script>
+    acRenderNav("admin");
+    acRenderFooter();
+    const loginView = document.getElementById("login-view");
+    const adminView = document.getElementById("admin-view");
+    const modal = document.getElementById("detail-modal");
+    const modalBody = document.getElementById("detail-modal-body");
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.hidden = true; });
+
+    async function checkAuth() {
+      const res = await fetch("/api/v1/auth/me", { credentials: "include" });
+      const me = await res.json();
+      if (me.authenticated && me.role === "admin") {
+        loginView.hidden = true;
+        adminView.hidden = false;
+        document.getElementById("admin-actor").textContent = "Admin: " + me.actor;
+        loadTab("crashes");
+      } else {
+        loginView.hidden = false;
+        adminView.hidden = true;
+      }
+    }
+
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("login-err");
+      errBox.hidden = true;
+      const res = await fetch("/api/v1/auth/login", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: document.getElementById("email").value,
+          password: document.getElementById("password").value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = data.error || "Sign in failed";
+        errBox.hidden = false;
+        return;
+      }
+      checkAuth();
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include" });
+      checkAuth();
+    });
+
+    document.querySelectorAll("#admin-tabs .tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#admin-tabs .tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const tab = btn.getAttribute("data-tab");
+        ["crashes", "telemetry", "packages", "tokens", "audit"].forEach(k => {
+          document.getElementById("panel-" + k).hidden = k !== tab;
+        });
+        loadTab(tab);
+      });
+    });
+
+    async function loadTab(tab) {
+      if (tab === "crashes") {
+        const res = await fetch("/api/v1/crashes?limit=100", { credentials: "include" });
+        const d = await res.json();
+        const items = d.items || [];
+        const el = document.getElementById("panel-crashes");
+        el.innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>ID</th><th>IP / Geo</th><th>OS / Arch</th><th>RSS</th><th>Summary</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>${items.length ? items.map(c => `<tr>
+            <td class="mono">${acEscape(c.id)}</td>
+            <td class="mono">${acEscape(c.client_ip || "—")}<div class="dim">${acEscape([c.city, c.region, c.country].filter(Boolean).join(", "))}</div></td>
+            <td>${acEscape(c.os)} ${acEscape(c.arch)}<div class="dim">${acEscape(c.app_version)}</div></td>
+            <td class="mono">${Number(c.process_rss_mb || 0).toFixed(1)} MB</td>
+            <td>${acEscape(String(c.summary || "").slice(0, 100))}</td>
+            <td><span class="badge">${acEscape(c.status)}</span></td>
+            <td><button class="btn btn-sm" data-view-crash="${acEscape(c.id)}">Inspect</button></td>
+          </tr>`).join("") : `<tr><td colspan="7" class="muted">No crashes recorded yet.</td></tr>`}</tbody>
+        </table></div>`;
+        el.querySelectorAll("[data-view-crash]").forEach(b => b.addEventListener("click", async () => {
+          const r = await fetch("/api/v1/crashes/" + b.getAttribute("data-view-crash"), { credentials: "include" });
+          const c = await r.json();
+          modalBody.innerHTML = `
+            <div class="row-between"><h3>${acEscape(c.id)}</h3><button class="btn btn-sm" id="m-close">Close</button></div>
+            <p><strong>${acEscape(c.summary)}</strong></p>
+            <div class="grid grid-2" style="margin-bottom:12px">
+              <div class="card"><div class="dim">Client IP &amp; Network</div><div class="mono">${acEscape(c.client_ip)}</div><div class="dim">${acEscape([c.city, c.region, c.country, c.asn ? "AS" + c.asn : ""].filter(Boolean).join(" · "))}</div></div>
+              <div class="card"><div class="dim">Machine &amp; Runtime</div><div class="mono">${acEscape(c.os)} ${acEscape(c.os_version)} (${acEscape(c.arch)})</div><div class="dim">${acEscape(c.cpu)} · RAM ${c.ram_mb} MB · RSS ${c.process_rss_mb} MB</div></div>
+            </div>
+            <div class="btn-row" style="margin-bottom:12px">
+              <button class="btn btn-primary btn-sm" id="m-gh">Publish to GitHub Issue</button>
+              <select id="m-status"><option>open</option><option>triaged</option><option>resolved</option><option>ignored</option></select>
+              <button class="btn btn-sm" id="m-save-status">Save Status</button>
+            </div>
+            <div id="m-msg" class="alert" hidden></div>
+            <div class="dim">Stacktrace</div><pre>${acEscape(c.stacktrace || "(none)")}</pre>
+            <div class="dim">Raw JSON</div><pre>${acEscape(JSON.stringify(c, null, 2))}</pre>`;
+          document.getElementById("m-status").value = c.status;
+          document.getElementById("m-close").onclick = () => (modal.hidden = true);
+          document.getElementById("m-save-status").onclick = async () => {
+            await fetch("/api/v1/crashes/" + c.id, {
+              method: "PATCH",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: document.getElementById("m-status").value }),
+            });
+            loadTab("crashes");
+            const msg = document.getElementById("m-msg");
+            msg.className = "alert alert-ok";
+            msg.textContent = "Status updated.";
+            msg.hidden = false;
+          };
+          document.getElementById("m-gh").onclick = async () => {
+            const resp = await fetch("/api/v1/crashes/" + c.id + "/github-issue", { method: "POST", credentials: "include" });
+            const out = await resp.json();
+            const msg = document.getElementById("m-msg");
+            msg.className = resp.ok ? "alert alert-ok" : "alert alert-warn";
+            msg.textContent = resp.ok ? `Created GitHub issue: ${out.url}` : (out.error || "Unable to create issue");
+            msg.hidden = false;
+          };
+          modal.hidden = false;
+        }));
+      }
+
+      if (tab === "telemetry") {
+        const res = await fetch("/api/v1/telemetry?limit=100", { credentials: "include" });
+        const d = await res.json();
+        const items = d.items || [];
+        document.getElementById("panel-telemetry").innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>Time</th><th>Event</th><th>Version</th><th>OS</th><th>IP / Country</th><th>Payload</th></tr></thead>
+          <tbody>${items.length ? items.map(t => `<tr>
+            <td class="mono dim">${acEscape(String(t.created_at || "").replace("T", " ").slice(0, 19))}</td>
+            <td class="mono">${acEscape(t.event_type)}</td>
+            <td class="mono">${acEscape(t.app_version)}</td>
+            <td>${acEscape(t.os)} ${acEscape(t.arch)}</td>
+            <td class="mono">${acEscape(t.client_ip)} <span class="dim">${acEscape(t.country)}</span></td>
+            <td class="mono dim">${acEscape(JSON.stringify(t.payload || {}).slice(0, 120))}</td>
+          </tr>`).join("") : `<tr><td colspan="6" class="muted">No telemetry events yet.</td></tr>`}</tbody>
+        </table></div>`;
+      }
+
+      if (tab === "packages") {
+        const res = await fetch("/api/v1/marketplace?limit=200", { credentials: "include" });
+        const d = await res.json();
+        const items = d.items || [];
+        const el = document.getElementById("panel-packages");
+        el.innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>ID</th><th>Kind</th><th>Version</th><th>Downloads</th><th>Verified</th><th>Actions</th></tr></thead>
+          <tbody>${items.map(p => `<tr>
+            <td class="mono">${acEscape(p.id)}</td>
+            <td><span class="badge">${acEscape(p.kind)}</span></td>
+            <td class="mono">${acEscape(p.latest_version)}</td>
+            <td class="mono">${p.downloads}</td>
+            <td>${p.verified ? `<span class="badge badge-ok">yes</span>` : `<span class="badge">no</span>`}</td>
+            <td class="btn-row">
+              <button class="btn btn-sm" data-ver="${acEscape(p.id)}" data-next="${!p.verified}">${p.verified ? "Unverify" : "Verify"}</button>
+              <button class="btn btn-danger btn-sm" data-del="${acEscape(p.id)}">Delete</button>
+            </td>
+          </tr>`).join("")}</tbody>
+        </table></div>`;
+        el.querySelectorAll("[data-ver]").forEach(b => b.onclick = async () => {
+          await fetch(`/api/v1/admin/packages/${b.getAttribute("data-ver")}/verify`, {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ verified: b.getAttribute("data-next") === "true" }),
+          });
+          loadTab("packages");
+        });
+        el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+          await fetch(`/api/v1/admin/packages/${b.getAttribute("data-del")}`, { method: "DELETE", credentials: "include" });
+          loadTab("packages");
+        });
+      }
+
+      if (tab === "tokens") {
+        const res = await fetch("/api/v1/admin/tokens", { credentials: "include" });
+        const d = await res.json();
+        const el = document.getElementById("panel-tokens");
+        el.innerHTML = `
+          <div class="card" style="margin-bottom:14px">
+            <h3>Create Scoped API Token</h3>
+            <div class="toolbar" style="margin:8px 0 0">
+              <input class="input" id="tok-name" placeholder="Token name (e.g. marketplace-ci)" />
+              <input class="input" id="tok-scope" value="marketplace:publish,releases:publish,artifacts:write" style="min-width:280px" />
+              <button class="btn btn-primary btn-sm" id="tok-create">Create</button>
+            </div>
+            <div id="tok-out" class="alert alert-ok" hidden style="margin-top:10px"></div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Name</th><th>Prefix</th><th>Scope</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>${(d.items || []).map(t => `<tr>
+              <td>${acEscape(t.name)}</td>
+              <td class="mono">${acEscape(t.token_prefix)}...</td>
+              <td class="mono dim">${acEscape(t.scope)}</td>
+              <td>${t.revoked_at ? `<span class="badge badge-danger">revoked</span>` : `<span class="badge badge-ok">active</span>`}</td>
+              <td>${t.revoked_at ? "—" : `<button class="btn btn-danger btn-sm" data-rev="${acEscape(t.id)}">Revoke</button>`}</td>
+            </tr>`).join("")}</tbody>
+          </table></div>`;
+        document.getElementById("tok-create").onclick = async () => {
+          const r = await fetch("/api/v1/admin/tokens", {
+            method: "POST", credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: document.getElementById("tok-name").value,
+              scope: document.getElementById("tok-scope").value,
+            }),
+          });
+          const out = await r.json();
+          const box = document.getElementById("tok-out");
+          box.textContent = r.ok ? `Copy now (shown once): ${out.token}` : (out.error || "Failed");
+          box.hidden = false;
+          if (r.ok) loadTab("tokens");
+        };
+        el.querySelectorAll("[data-rev]").forEach(b => b.onclick = async () => {
+          await fetch("/api/v1/admin/tokens/" + b.getAttribute("data-rev"), { method: "DELETE", credentials: "include" });
+          loadTab("tokens");
+        });
+      }
+
+      if (tab === "audit") {
+        const res = await fetch("/api/v1/admin/audit", { credentials: "include" });
+        const d = await res.json();
+        document.getElementById("panel-audit").innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>IP</th></tr></thead>
+          <tbody>${(d.items || []).map(a => `<tr>
+            <td class="mono dim">${acEscape(String(a.created_at || "").replace("T", " ").slice(0, 19))}</td>
+            <td class="mono">${acEscape(a.actor)}</td>
+            <td class="mono">${acEscape(a.action)}</td>
+            <td class="mono dim">${acEscape(a.target_type)}:${acEscape(a.target_id)}</td>
+            <td class="mono dim">${acEscape(a.client_ip)}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>`;
+      }
+    }
+
+    checkAuth();
+  </script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Marketplace — andclient</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <nav class="nav" id="site-nav"></nav>
+  <main class="container">
+    <div class="row-between" style="flex-wrap:wrap;gap:14px;margin-bottom:18px">
+      <div>
+        <h1>Marketplace</h1>
+        <p class="muted" style="margin:4px 0 0">Discover drivers, extensions, themes, keymaps, and MCP toolpacks synced directly with the desktop client.</p>
+      </div>
+      <a class="btn btn-primary" href="https://github.com/andclient/marketplace" target="_blank" rel="noreferrer">Publish via Pull Request</a>
+    </div>
+
+    <div class="toolbar">
+      <input class="input" id="search" placeholder="Search drivers, extensions, themes..." style="min-width:260px;flex:1" />
+      <select id="sort">
+        <option value="popular">Sort: Popular</option>
+        <option value="recent">Sort: Recently Updated</option>
+        <option value="name">Sort: Name</option>
+      </select>
+    </div>
+
+    <div class="tabs" id="kind-tabs">
+      <button class="tab active" data-kind="all">All</button>
+      <button class="tab" data-kind="driver">Drivers</button>
+      <button class="tab" data-kind="extension">Extensions</button>
+      <button class="tab" data-kind="theme">Themes</button>
+      <button class="tab" data-kind="keymap">Keymaps</button>
+      <button class="tab" data-kind="mcp-pack">MCP Packs</button>
+    </div>
+
+    <div id="pkg-grid" class="grid grid-3"><div class="muted">Loading marketplace catalog...</div></div>
+  </main>
+
+  <div class="modal-backdrop" id="pkg-modal" hidden>
+    <div class="modal" id="pkg-modal-body"></div>
+  </div>
+
+  <footer id="site-footer"></footer>
+  <script src="/assets/app.js"></script>
+  <script>
+    acRenderNav("marketplace");
+    acRenderFooter();
+    let kind = "all";
+    const grid = document.getElementById("pkg-grid");
+    const search = document.getElementById("search");
+    const sort = document.getElementById("sort");
+    const modal = document.getElementById("pkg-modal");
+    const modalBody = document.getElementById("pkg-modal-body");
+
+    async function load() {
+      const qs = new URLSearchParams({ kind, q: search.value.trim(), sort: sort.value });
+      const res = await fetch("/api/v1/marketplace?" + qs.toString());
+      const data = await res.json();
+      const items = data.items || [];
+      if (!items.length) {
+        grid.innerHTML = `<div class="card muted">No packages matched your filter.</div>`;
+        return;
+      }
+      grid.innerHTML = items.map(p => `
+        <div class="card card-hover" data-id="${acEscape(p.id)}">
+          <div class="row-between">
+            <span class="badge badge-accent">${acEscape(p.kind)}</span>
+            ${p.verified ? `<span class="badge badge-ok">verified</span>` : ""}
+          </div>
+          <h3 style="margin-top:10px">${acEscape(p.name)}</h3>
+          <p class="muted" style="font-size:13px;margin:4px 0 8px">${acEscape(p.description)}</p>
+          <div class="row-between dim mono">
+            <span>v${acEscape(p.latest_version)} · ${acEscape(p.author)}</span>
+            <span>${p.downloads} installs</span>
+          </div>
+          <div class="chips">
+            ${(p.categories || []).slice(0, 4).map(c => `<span class="badge">${acEscape(c)}</span>`).join("")}
+          </div>
+        </div>
+      `).join("");
+      grid.querySelectorAll("[data-id]").forEach(card => {
+        card.addEventListener("click", () => openDetail(card.getAttribute("data-id")));
+      });
+    }
+
+    async function openDetail(id) {
+      const res = await fetch("/api/v1/marketplace/" + encodeURIComponent(id));
+      const p = await res.json();
+      const installCmd = `andclient ext install ${p.id}`;
+      modalBody.innerHTML = `
+        <div class="row-between">
+          <div>
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+              <span class="badge badge-accent">${acEscape(p.kind)}</span>
+              ${p.verified ? `<span class="badge badge-ok">verified</span>` : ""}
+              <span class="dim mono">v${acEscape(p.latest_version)}</span>
+            </div>
+            <h2 style="margin:0">${acEscape(p.name)}</h2>
+          </div>
+          <button class="btn btn-sm" id="modal-close" type="button">Close</button>
+        </div>
+        <p class="muted">${acEscape(p.description)}</p>
+        <div class="dim mono">ID: ${acEscape(p.id)} · License: ${acEscape(p.license)} · Installs: ${p.downloads}</div>
+        <div style="margin-top:14px">
+          <div class="dim" style="margin-bottom:4px">Install via CLI or desktop app Marketplace panel:</div>
+          <pre>${acEscape(installCmd)}</pre>
+        </div>
+        <div class="btn-row" style="margin:10px 0 16px">
+          <button class="btn btn-primary btn-sm" id="copy-install" type="button">Copy Install Command</button>
+          ${p.repo_url ? `<a class="btn btn-sm" href="${acEscape(p.repo_url)}" target="_blank" rel="noreferrer">Repository</a>` : ""}
+        </div>
+        <h3>Capabilities</h3>
+        <div class="chips" style="margin-bottom:14px">
+          ${(p.capabilities || []).length ? p.capabilities.map(c => `<span class="badge">${acEscape(c)}</span>`).join("") : `<span class="dim">None declared</span>`}
+        </div>
+        <h3>Release History</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Version</th><th>Min App</th><th>Published</th><th>Commit</th></tr></thead>
+            <tbody>
+              ${(p.releases || []).map(r => `
+                <tr>
+                  <td class="mono">${acEscape(r.version)}</td>
+                  <td class="mono">${acEscape(r.min_app_version)}</td>
+                  <td>${acEscape(String(r.published_at || "").slice(0, 10))}</td>
+                  <td class="mono">${acEscape(String(r.commit_sha || "—").slice(0, 8))}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+      modal.hidden = false;
+      document.getElementById("modal-close").onclick = () => (modal.hidden = true);
+      document.getElementById("copy-install").onclick = () => navigator.clipboard?.writeText(installCmd);
+    }
+
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.hidden = true; });
+    document.querySelectorAll("#kind-tabs .tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#kind-tabs .tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        kind = btn.getAttribute("data-kind");
+        load();
+      });
+    });
+    let timer;
+    search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 180); });
+    sort.addEventListener("change", load);
+    load();
+  </script>
+</body>
+</html>
