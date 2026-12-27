@@ -294,6 +294,29 @@ async function handleApi(
     return json({ status: "ok", service: "andclient-platform", time: new Date().toISOString() }, 200, request, siteOrigin);
   }
 
+  if ((path === "/release-manifest.json" || path === "/api/v1/release-manifest.json") && method === "GET") {
+    const row = await env.DB.prepare(
+      `SELECT * FROM app_releases WHERE channel = 'stable' ORDER BY published_at DESC LIMIT 1`,
+    ).first<Record<string, unknown>>();
+    if (!row) {
+      return json({ version: "0.0.0", tag_name: "v0.0.0", assets: {}, checksums: {} }, 200, request, siteOrigin);
+    }
+    return json(
+      {
+        version: row.version,
+        tag_name: `v${row.version}`,
+        notes: row.notes,
+        published_at: row.published_at,
+        assets: safeJsonParse(row.assets_json as string, {}),
+        checksums: safeJsonParse(row.checksums_json as string, {}),
+      },
+      200,
+      request,
+      siteOrigin,
+      { "Cache-Control": "public, max-age=120" },
+    );
+  }
+
   if (path === "/api/v1/openapi.json" && method === "GET") {
     return json(buildOpenApiSpec(url.origin), 200, request, siteOrigin);
   }
@@ -1111,7 +1134,7 @@ export default {
     const url = new URL(request.url);
     const siteOrigin = env.SITE_ORIGIN || "https://aaclient.cc.cd";
     try {
-      if (url.pathname.startsWith("/api/") || url.hostname === "api.aaclient.cc.cd") {
+      if (url.pathname.startsWith("/api/") || url.pathname === "/release-manifest.json" || url.hostname === "api.aaclient.cc.cd") {
         return await handleApi(request, url, env, ctx);
       }
       const assetResponse = serveStatic(url.pathname, request);
